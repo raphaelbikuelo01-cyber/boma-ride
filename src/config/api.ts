@@ -1,4 +1,4 @@
 export const API_CONFIG = {
-  baseUrl: 'http://127.0.0.1:3000',
+  baseUrl: 'https://boma-ride-2.runsite.app',
   timeout: 15000,
 };

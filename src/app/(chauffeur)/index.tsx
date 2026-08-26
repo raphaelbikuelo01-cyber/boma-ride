@@ -9,7 +9,7 @@ import {
   View,
 } from 'react-native';
 
-const API_URL = 'http://127.0.0.1:3000';
+const API_URL = 'https://boma-ride-2.runsite.app';
 const DRIVER_ID = 1;
 
 type Ride = {
@@ -479,5 +479,3 @@ const styles = StyleSheet.create({
   },
 });
 
-EOF
-npx tsc --noEmit

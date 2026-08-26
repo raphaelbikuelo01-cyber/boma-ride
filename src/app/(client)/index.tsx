@@ -11,7 +11,7 @@ import {
   View,
 } from 'react-native';
 
-const API_URL = 'http://127.0.0.1:3000';
+const API_URL = 'https://boma-ride-2.runsite.app';
 
 export default function ClientScreen() {
   const [vehicle, setVehicle] = useState<'moto' | 'voiture'>('moto');
