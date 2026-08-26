@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -9,19 +9,188 @@ import {
   View,
 } from 'react-native';
 
+const API_URL = 'http://127.0.0.1:3000';
+const DRIVER_ID = 1;
+
+type Ride = {
+  id: number;
+  clientId: number;
+  driverId: number | null;
+  vehicleType: 'moto' | 'voiture';
+  pickup: string;
+  destination: string;
+  status: string;
+  createdAt: string;
+};
+
 export default function ChauffeurScreen() {
-  const [vehicle, setVehicle] = useState<'moto' | 'voiture'>('moto');
   const [online, setOnline] = useState(false);
+  const [rides, setRides] = useState<Ride[]>([]);
+  const [loading, setLoading] = useState(false);
 
-  const toggleOnline = () => {
-    setOnline(!online);
+  const api = async (path: string, options?: RequestInit) => {
+    const response = await fetch(`${API_URL}${path}`, {
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      ...options,
+    });
 
-    Alert.alert(
-      'Boma Ride',
-      !online
-        ? 'Vous êtes maintenant en ligne.'
-        : 'Vous êtes maintenant hors ligne.'
-    );
+    const data = await response.json();
+
+    if (!response.ok || data.success === false) {
+      throw new Error(data.message || 'Erreur serveur');
+    }
+
+    return data;
+  };
+
+  const loadRides = useCallback(async () => {
+    try {
+      setLoading(true);
+
+      const data = await api('/api/rides');
+
+      const available = data.rides.filter(
+        (ride: Ride) =>
+          ride.status === 'requested' &&
+          ride.vehicleType === 'moto'
+      );
+
+      setRides(available);
+    } catch (error) {
+      Alert.alert(
+        'Erreur',
+        error instanceof Error
+          ? error.message
+          : 'Impossible de récupérer les courses.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  const toggleOnline = async () => {
+    try {
+      const newOnline = !online;
+
+      await api(`/api/drivers/${DRIVER_ID}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          isOnline: newOnline ? 1 : 0,
+          isAvailable: newOnline ? 1 : 0,
+        }),
+      });
+
+      setOnline(newOnline);
+
+      if (newOnline) {
+        await loadRides();
+      } else {
+        setRides([]);
+      }
+
+      Alert.alert(
+        'Boma Ride',
+        newOnline
+          ? 'Vous êtes maintenant en ligne.'
+          : 'Vous êtes maintenant hors ligne.'
+      );
+    } catch (error) {
+      Alert.alert(
+        'Erreur',
+        error instanceof Error
+          ? error.message
+          : 'Impossible de modifier votre statut.'
+      );
+    }
+  };
+
+  const acceptRide = async (rideId: number) => {
+    try {
+      setLoading(true);
+
+      await api(`/api/rides/${rideId}/accept`, {
+        method: 'POST',
+        body: JSON.stringify({
+          driverId: DRIVER_ID,
+        }),
+      });
+
+      Alert.alert('Course acceptée', 'La course vous est maintenant attribuée.');
+
+      await loadRides();
+    } catch (error) {
+      Alert.alert(
+        'Impossible',
+        error instanceof Error
+          ? error.message
+          : 'Impossible d’accepter la course.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const startRide = async (rideId: number) => {
+    try {
+      setLoading(true);
+
+      await api(`/api/rides/${rideId}/start`, {
+        method: 'POST',
+        body: JSON.stringify({
+          driverId: DRIVER_ID,
+        }),
+      });
+
+      Alert.alert('Course démarrée', 'La course est maintenant en cours.');
+
+      await loadRides();
+    } catch (error) {
+      Alert.alert(
+        'Impossible',
+        error instanceof Error
+          ? error.message
+          : 'Impossible de démarrer la course.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeRide = async (rideId: number) => {
+    try {
+      setLoading(true);
+
+      await api(`/api/rides/${rideId}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({
+          driverId: DRIVER_ID,
+        }),
+      });
+
+      Alert.alert('Course terminée', 'La course a été terminée avec succès.');
+
+      await loadRides();
+    } catch (error) {
+      Alert.alert(
+        'Impossible',
+        error instanceof Error
+          ? error.message
+          : 'Impossible de terminer la course.'
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const refresh = async () => {
+    if (!online) {
+      Alert.alert('Hors ligne', 'Connectez-vous d’abord comme chauffeur.');
+      return;
+    }
+
+    await loadRides();
   };
 
   return (
@@ -30,21 +199,27 @@ export default function ChauffeurScreen() {
         <Text style={styles.brand}>Boma Ride</Text>
 
         <Text style={styles.title}>Espace Chauffeur</Text>
+
         <Text style={styles.subtitle}>
-          Gérez vos courses et votre disponibilité.
+          Gérez vos courses directement avec le serveur Boma Ride.
         </Text>
 
         <View style={styles.statusCard}>
           <View>
-            <Text style={styles.statusLabel}>Statut</Text>
+            <Text style={styles.statusLabel}>Statut chauffeur</Text>
+
             <Text style={styles.statusValue}>
               {online ? '🟢 En ligne' : '⚪ Hors ligne'}
             </Text>
           </View>
 
           <Pressable
-            style={[styles.statusButton, online && styles.offlineButton]}
+            style={[
+              styles.statusButton,
+              online && styles.offlineButton,
+            ]}
             onPress={toggleOnline}
+            disabled={loading}
           >
             <Text style={styles.statusButtonText}>
               {online ? 'Hors ligne' : 'Me connecter'}
@@ -52,73 +227,96 @@ export default function ChauffeurScreen() {
           </Pressable>
         </View>
 
-        <Text style={styles.sectionTitle}>Mon véhicule</Text>
-
-        <View style={styles.vehicleRow}>
-          <Pressable
-            style={[
-              styles.vehicleButton,
-              vehicle === 'moto' && styles.selectedVehicle,
-            ]}
-            onPress={() => setVehicle('moto')}
-          >
-            <Text style={styles.emoji}>🏍️</Text>
-            <Text style={styles.vehicleName}>Moto</Text>
-          </Pressable>
-
-          <Pressable
-            style={[
-              styles.vehicleButton,
-              vehicle === 'voiture' && styles.selectedVehicle,
-            ]}
-            onPress={() => setVehicle('voiture')}
-          >
-            <Text style={styles.emoji}>🚗</Text>
-            <Text style={styles.vehicleName}>Voiture</Text>
-          </Pressable>
-        </View>
+        <Pressable
+          style={styles.refreshButton}
+          onPress={refresh}
+          disabled={loading}
+        >
+          <Text style={styles.refreshText}>
+            🔄 Actualiser les courses
+          </Text>
+        </Pressable>
 
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Courses</Text>
-          <Text style={styles.bigNumber}>0</Text>
+          <Text style={styles.cardTitle}>
+            Courses disponibles
+          </Text>
+
+          <Text style={styles.bigNumber}>
+            {rides.length}
+          </Text>
+
           <Text style={styles.muted}>
-            Les nouvelles courses apparaîtront ici.
+            {online
+              ? 'Courses disponibles pour votre moto.'
+              : 'Connectez-vous pour recevoir des courses.'}
           </Text>
         </View>
 
-        <View style={styles.statsRow}>
-          <View style={styles.smallCard}>
-            <Text style={styles.smallTitle}>Aujourd'hui</Text>
-            <Text style={styles.amount}>0 FC</Text>
-          </View>
+        {rides.map((ride) => (
+          <View key={ride.id} style={styles.rideCard}>
+            <Text style={styles.rideTitle}>
+              🚕 Course #{ride.id}
+            </Text>
 
-          <View style={styles.smallCard}>
-            <Text style={styles.smallTitle}>Courses</Text>
-            <Text style={styles.amount}>0</Text>
-          </View>
-        </View>
+            <Text style={styles.route}>
+              📍 Départ
+            </Text>
 
-        <Pressable
-          style={styles.profileButton}
-          onPress={() =>
-            Alert.alert(
-              'Profil chauffeur',
-              `Véhicule actuel : ${
-                vehicle === 'moto' ? 'Moto' : 'Voiture'
-              }`
-            )
-          }
-        >
-          <Text style={styles.profileText}>👤 Mon profil</Text>
-        </Pressable>
+            <Text style={styles.routeValue}>
+              {ride.pickup}
+            </Text>
+
+            <Text style={styles.route}>
+              🏁 Destination
+            </Text>
+
+            <Text style={styles.routeValue}>
+              {ride.destination}
+            </Text>
+
+            <Text style={styles.statusRide}>
+              Statut : {ride.status}
+            </Text>
+
+            {ride.status === 'requested' && (
+              <Pressable
+                style={styles.acceptButton}
+                onPress={() => acceptRide(ride.id)}
+                disabled={loading}
+              >
+                <Text style={styles.buttonText}>
+                  ✅ Accepter la course
+                </Text>
+              </Pressable>
+            )}
+          </View>
+        ))}
+
+        {online && rides.length === 0 && (
+          <View style={styles.emptyCard}>
+            <Text style={styles.emptyTitle}>
+              Aucune nouvelle course
+            </Text>
+
+            <Text style={styles.muted}>
+              Appuyez sur « Actualiser les courses » pour vérifier.
+            </Text>
+          </View>
+        )}
 
         <Pressable
           style={styles.emergencyButton}
           onPress={() =>
-            Alert.alert('Urgence', 'Contact : 0894590792')
+            Alert.alert(
+              'Urgence',
+              'Contact Boma Ride : 0894590792'
+            )
           }
         >
-          <Text style={styles.emergencyText}>🚨 Assistance / Urgence</Text>
+          <Text style={styles.emergencyText}>
+            🚨 Assistance / Urgence
+          </Text>
         </Pressable>
       </ScrollView>
     </SafeAreaView>
@@ -181,39 +379,16 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontWeight: '900',
   },
-  sectionTitle: {
-    marginTop: 24,
-    marginBottom: 10,
-    fontSize: 17,
-    fontWeight: '900',
-    color: '#071A33',
-  },
-  vehicleRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  vehicleButton: {
-    flex: 1,
-    height: 105,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: '#D8E2EF',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  selectedVehicle: {
-    borderColor: '#1688F5',
-    borderWidth: 2,
+  refreshButton: {
+    marginTop: 14,
+    padding: 15,
+    borderRadius: 14,
     backgroundColor: '#EAF4FF',
+    alignItems: 'center',
   },
-  emoji: {
-    fontSize: 34,
-  },
-  vehicleName: {
-    marginTop: 5,
+  refreshText: {
+    color: '#0754B8',
     fontWeight: '900',
-    color: '#071A33',
   },
   card: {
     marginTop: 20,
@@ -235,40 +410,64 @@ const styles = StyleSheet.create({
   muted: {
     color: '#64748B',
     marginTop: 4,
+    lineHeight: 20,
   },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 12,
-    marginTop: 12,
-  },
-  smallCard: {
-    flex: 1,
+  rideCard: {
+    marginTop: 14,
     backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    padding: 17,
+    borderRadius: 18,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: '#D8E2EF',
   },
-  smallTitle: {
-    color: '#64748B',
-  },
-  amount: {
-    marginTop: 7,
-    fontSize: 19,
+  rideTitle: {
+    fontSize: 18,
     fontWeight: '900',
     color: '#071A33',
+    marginBottom: 14,
   },
-  profileButton: {
-    marginTop: 18,
-    padding: 16,
-    borderRadius: 14,
+  route: {
+    marginTop: 7,
+    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  routeValue: {
+    marginTop: 3,
+    color: '#071A33',
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  statusRide: {
+    marginTop: 14,
+    color: '#1688F5',
+    fontWeight: '900',
+  },
+  acceptButton: {
+    marginTop: 16,
     backgroundColor: '#1688F5',
+    padding: 15,
+    borderRadius: 14,
     alignItems: 'center',
   },
-  profileText: {
+  buttonText: {
     color: '#FFFFFF',
     fontWeight: '900',
   },
+  emptyCard: {
+    marginTop: 14,
+    padding: 20,
+    borderRadius: 18,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+  },
+  emptyTitle: {
+    fontSize: 16,
+    fontWeight: '900',
+    color: '#071A33',
+  },
   emergencyButton: {
-    marginTop: 12,
+    marginTop: 18,
     padding: 15,
     borderRadius: 14,
     backgroundColor: '#071A33',
@@ -279,3 +478,6 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
 });
+
+EOF
+npx tsc --noEmit

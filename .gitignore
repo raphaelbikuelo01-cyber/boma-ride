@@ -41,3 +41,8 @@ example
 # generated native folders
 /ios
 /android
+
+# Boma Ride local backend data
+backend/data/*.db
+.env
+backend/.env
